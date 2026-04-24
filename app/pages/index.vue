@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { h, resolveComponent } from "vue";
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Candle {
   time: number; // unix timestamp (seconds)
@@ -86,15 +87,7 @@ onMounted(connect);
 onUnmounted(() => wsInstance?.close());
 
 // ─── Table ────────────────────────────────────────────────────────────────────
-const columns = [
-  { accessorKey: "time", header: "Date/Time" },
-  { accessorKey: "open", header: "Open" },
-  { accessorKey: "high", header: "High" },
-  { accessorKey: "low", header: "Low" },
-  { accessorKey: "close", header: "Close" },
-  { accessorKey: "change", header: "Change" },
-  { accessorKey: "trend", header: "Trend" },
-] satisfies import("@nuxt/ui").TableColumn<(typeof tableRows.value)[number]>[];
+const UBadge = resolveComponent("UBadge");
 
 const tableRows = computed(() =>
   [...candles.value]
@@ -103,6 +96,10 @@ const tableRows = computed(() =>
       const change = c.close - c.open;
       const pct = c.open ? ((change / c.open) * 100).toFixed(2) : "0.00";
       const bull = change >= 0;
+      const formattedChange = new Intl.NumberFormat('id-ID', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0
+      })
       return {
         ...c,
         time: new Date(c.time * 1000).toLocaleDateString("id-ID", {
@@ -110,16 +107,72 @@ const tableRows = computed(() =>
           month: "short",
           year: "numeric",
         }),
-        open: c.open.toLocaleString("id-ID"),
-        high: c.high.toLocaleString("id-ID"),
-        low: c.low.toLocaleString("id-ID"),
-        close: c.close.toLocaleString("id-ID"),
-        change: `${bull ? "+" : ""}${change.toFixed(0)} (${bull ? "+" : ""}${pct}%)`,
+        open: formattedChange.format(c.open),
+        high: formattedChange.format(c.high),
+        low: formattedChange.format(c.low),
+        close: formattedChange.format(c.close),
+        change: `${bull ? "+" : ""}${formattedChange.format(change)} (${bull ? "+" : ""}${pct}%)`,
         trend: bull ? "Bullish" : "Bearish",
         _bull: bull,
       };
     }),
 );
+
+type TableRow = (typeof tableRows.value)[number];
+
+const columns: import("@nuxt/ui").TableColumn<TableRow>[] = [
+  { accessorKey: "time", header: "Date/Time" },
+  { accessorKey: "open", header: "Open" },
+  { accessorKey: "high", header: "High" },
+  { accessorKey: "low", header: "Low" },
+  {
+    accessorKey: "close",
+    header: "Close",
+    cell: ({ row }) =>
+      h(
+        "span",
+        {
+          class: [
+            "font-medium tabular-nums",
+            row.original._bull ? "text-green-400" : "text-red-400",
+          ],
+        },
+        row.original.close,
+      ),
+  },
+  {
+    accessorKey: "change",
+    header: "Change",
+    cell: ({ row }) =>
+      h(
+        "span",
+        {
+          class: [
+            "tabular-nums font-medium",
+            row.original._bull ? "text-green-400" : "text-red-400",
+          ],
+        },
+        row.original.change,
+      ),
+  },
+  {
+    accessorKey: "trend",
+    header: "Trend",
+    cell: ({ row }) =>
+      h(
+        UBadge,
+        {
+          color: row.original._bull ? "success" : "error",
+          variant: "soft",
+          icon: row.original._bull
+            ? "i-lucide-trending-up"
+            : "i-lucide-trending-down",
+          size: "sm",
+        },
+        () => row.original.trend,
+      ),
+  },
+];
 
 // ─── Stats ────────────────────────────────────────────────────────────────────
 const stats = computed(() => {
@@ -152,11 +205,8 @@ const displaySymbol = computed(() =>
       <div>
         <h1 class="text-2xl font-bold text-white tracking-tight">
           {{ displaySymbol }}
-          <UBadge
-            :color="stats?.bull ? 'success' : 'error'"
-            variant="soft"
-            class="ml-2 text-sm font-semibold align-middle"
-          >
+          <UBadge :color="stats?.bull ? 'success' : 'error'" variant="soft"
+            class="ml-2 text-sm font-semibold align-middle">
             {{ stats?.pct ?? "—" }}
           </UBadge>
         </h1>
@@ -166,11 +216,8 @@ const displaySymbol = computed(() =>
         </p>
       </div>
       <div class="flex items-center gap-2">
-        <UBadge
-          :color="isConnected ? 'success' : 'error'"
-          variant="subtle"
-          :icon="isConnected ? 'i-lucide-wifi' : 'i-lucide-wifi-off'"
-        >
+        <UBadge :color="isConnected ? 'success' : 'error'" variant="subtle"
+          :icon="isConnected ? 'i-lucide-wifi' : 'i-lucide-wifi-off'">
           {{ isConnected ? "Live" : "Disconnected" }}
         </UBadge>
         <span v-if="lastUpdate" class="text-xs text-slate-500">
@@ -181,24 +228,20 @@ const displaySymbol = computed(() =>
 
     <!-- ── Stats Row ── -->
     <div v-if="stats" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-      <UCard
-        v-for="item in [
-          {
-            label: 'Last Price',
-            value: stats.close,
-            color: stats.bull ? 'text-green-400' : 'text-red-400',
-          },
-          {
-            label: 'Change',
-            value: stats.change,
-            color: stats.bull ? 'text-green-400' : 'text-red-400',
-          },
-          { label: 'Period High', value: stats.high, color: 'text-slate-100' },
-          { label: 'Period Low', value: stats.low, color: 'text-slate-100' },
-        ]"
-        :key="item.label"
-        class="bg-slate-900 border border-slate-800"
-      >
+      <UCard v-for="item in [
+        {
+          label: 'Last Price',
+          value: stats.close,
+          color: stats.bull ? 'text-green-400' : 'text-red-400',
+        },
+        {
+          label: 'Change',
+          value: stats.change,
+          color: stats.bull ? 'text-green-400' : 'text-red-400',
+        },
+        { label: 'Period High', value: stats.high, color: 'text-slate-100' },
+        { label: 'Period Low', value: stats.low, color: 'text-slate-100' },
+      ]" :key="item.label" class="bg-slate-900 border border-slate-800">
         <p class="text-xs text-slate-500 mb-1">{{ item.label }}</p>
         <p :class="['text-lg font-bold tabular-nums', item.color]">
           {{ item.value }}
@@ -211,54 +254,30 @@ const displaySymbol = computed(() =>
       <template #header>
         <div class="flex items-center gap-2">
           <UIcon name="i-lucide-sliders-horizontal" class="text-slate-400" />
-          <span class="text-sm font-semibold text-slate-300"
-            >Chart Controls</span
-          >
+          <span class="text-sm font-semibold text-slate-300">Chart Controls</span>
         </div>
       </template>
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
         <!-- Symbol -->
         <UFormField label="Symbol" name="symbol">
-          <UInput
-            v-model="symbol"
-            placeholder="e.g. FX_IDC:XAUIDRG"
-            icon="i-lucide-search"
-            class="w-full"
-          />
+          <UInput v-model="symbol" placeholder="e.g. FX_IDC:XAUIDRG" icon="i-lucide-search" class="w-full" />
         </UFormField>
 
         <!-- Period -->
         <UFormField label="Timeframe (Period)" name="period">
-          <USelect
-            v-model="period"
-            :items="PERIOD_OPTIONS"
-            value-key="value"
-            label-key="label"
-            class="w-full"
-          />
+          <USelect v-model="period" :items="PERIOD_OPTIONS" value-key="value" label-key="label" class="w-full" />
         </UFormField>
 
         <!-- Range -->
         <UFormField label="Range" name="range">
-          <USelect
-            v-model="range"
-            :items="RANGE_OPTIONS"
-            value-key="value"
-            label-key="label"
-            class="w-full"
-          />
+          <USelect v-model="range" :items="RANGE_OPTIONS" value-key="value" label-key="label" class="w-full" />
         </UFormField>
       </div>
 
       <template #footer>
         <div class="flex justify-end">
-          <UButton
-            icon="i-lucide-refresh-cw"
-            :loading="isLoading"
-            color="primary"
-            @click="connect"
-          >
+          <UButton icon="i-lucide-refresh-cw" :loading="isLoading" color="primary" @click="connect">
             Apply & Reconnect
           </UButton>
         </div>
@@ -271,9 +290,7 @@ const displaySymbol = computed(() =>
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <UIcon name="i-lucide-chart-candlestick" class="text-slate-400" />
-            <span class="text-sm font-semibold text-slate-300"
-              >Candlestick Chart</span
-            >
+            <span class="text-sm font-semibold text-slate-300">Candlestick Chart</span>
           </div>
           <div class="flex items-center gap-3 text-xs text-slate-500">
             <span class="flex items-center gap-1">
@@ -289,15 +306,9 @@ const displaySymbol = computed(() =>
       </template>
 
       <div v-if="isLoading" class="flex items-center justify-center h-[400px]">
-        <UIcon
-          name="i-lucide-loader-circle"
-          class="animate-spin text-3xl text-slate-500"
-        />
+        <UIcon name="i-lucide-loader-circle" class="animate-spin text-3xl text-slate-500" />
       </div>
-      <div
-        v-else-if="!candles.length"
-        class="flex flex-col items-center justify-center h-[400px] gap-2 text-slate-500"
-      >
+      <div v-else-if="!candles.length" class="flex flex-col items-center justify-center h-[400px] gap-2 text-slate-500">
         <UIcon name="i-lucide-chart-no-axes-combined" class="text-4xl" />
         <p class="text-sm">No data received yet</p>
       </div>
@@ -312,12 +323,7 @@ const displaySymbol = computed(() =>
             <UIcon name="i-lucide-table-2" class="text-slate-400" />
             <span class="text-sm font-semibold text-slate-300">
               OHLC Data
-              <UBadge
-                v-if="candles.length"
-                color="neutral"
-                variant="soft"
-                class="ml-1"
-              >
+              <UBadge v-if="candles.length" color="neutral" variant="soft" class="ml-1">
                 {{ candles.length }} bars
               </UBadge>
             </span>
@@ -325,51 +331,10 @@ const displaySymbol = computed(() =>
         </div>
       </template>
 
-      <UTable
-        sticky
-        :data="tableRows"
-        :columns="columns"
-        class="w-full max-h-[712px]"
-        :ui="{
-          th: 'text-slate-400 text-xs uppercase tracking-wider',
-          td: 'text-sm tabular-nums',
-        }"
-      >
-        <!-- Trend badge -->
-        <template #trend="{ row }">
-          <UBadge
-            :color="row.original._bull ? 'success' : 'error'"
-            variant="soft"
-            :icon="
-              row.original._bull
-                ? 'i-lucide-trending-up'
-                : 'i-lucide-trending-down'
-            "
-            size="sm"
-          >
-            {{ row.original.trend }}
-          </UBadge>
-        </template>
-
-        <!-- Change column color -->
-        <template #change="{ row }">
-          <span :class="row.original._bull ? 'text-green-400' : 'text-red-400'">
-            {{ row.original.change }}
-          </span>
-        </template>
-
-        <!-- Close column color -->
-        <template #close="{ row }">
-          <span
-            :class="[
-              'font-medium',
-              row.original._bull ? 'text-green-400' : 'text-red-400',
-            ]"
-          >
-            {{ row.original.close }}
-          </span>
-        </template>
-      </UTable>
+      <UTable sticky virtualize :data="tableRows" :columns="columns" class="w-full max-h-[712px]" :ui="{
+        th: 'text-slate-400 text-xs uppercase tracking-wider',
+        td: 'text-sm tabular-nums',
+      }" />
     </UCard>
   </UContainer>
 </template>
