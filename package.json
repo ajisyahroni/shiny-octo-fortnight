@@ -10,8 +10,20 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
+    "@mathieuc/tradingview": "^3.5.2",
+    "@nuxt/ui": "^4.6.1",
+    "@nuxthub/core": "0.10.7",
+    "@vueuse/nuxt": "14.2.1",
+    "apexcharts": "^5.10.6",
     "nuxt": "^4.4.2",
+    "recharts": "^3.8.1",
+    "tailwindcss": "^4.2.4",
     "vue": "^3.5.32",
-    "vue-router": "^5.0.4"
+    "vue-router": "^5.0.4",
+    "vue3-apexcharts": "^1.11.1"
+  },
+  "devDependencies": {
+    "@types/mathieuc__tradingview": "^3.5.1",
+    "@types/node": "^25.6.0"
   }
 }
