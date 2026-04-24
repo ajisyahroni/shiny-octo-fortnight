@@ -89,6 +89,16 @@ onUnmounted(() => wsInstance?.close());
 // ─── Table ────────────────────────────────────────────────────────────────────
 const UBadge = resolveComponent("UBadge");
 
+const fmt = new Intl.NumberFormat("id-ID", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
+const fmtVolume = new Intl.NumberFormat("id-ID", {
+  notation: "compact",
+  maximumFractionDigits: 2,
+});
+
 const tableRows = computed(() =>
   [...candles.value]
     .sort((a, b) => b.time - a.time)
@@ -96,10 +106,6 @@ const tableRows = computed(() =>
       const change = c.close - c.open;
       const pct = c.open ? ((change / c.open) * 100).toFixed(2) : "0.00";
       const bull = change >= 0;
-      const formattedChange = new Intl.NumberFormat('id-ID', {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 0
-      })
       return {
         ...c,
         time: new Date(c.time * 1000).toLocaleDateString("id-ID", {
@@ -107,11 +113,13 @@ const tableRows = computed(() =>
           month: "short",
           year: "numeric",
         }),
-        open: formattedChange.format(c.open),
-        high: formattedChange.format(c.high),
-        low: formattedChange.format(c.low),
-        close: formattedChange.format(c.close),
-        change: `${bull ? "+" : ""}${formattedChange.format(change)} (${bull ? "+" : ""}${pct}%)`,
+        open: fmt.format(c.open),
+        high: fmt.format(c.high),
+        low: fmt.format(c.low),
+        close: fmt.format(c.close),
+        change: `${bull ? "+" : ""}${fmt.format(change)} (${bull ? "+" : ""}${pct}%)`,
+        volume: c.volume != null ? fmtVolume.format(c.volume) : "—",
+        _volumeRaw: c.volume ?? 0,
         trend: bull ? "Bullish" : "Bearish",
         _bull: bull,
       };
@@ -119,6 +127,14 @@ const tableRows = computed(() =>
 );
 
 type TableRow = (typeof tableRows.value)[number];
+
+// ─── Column pinning ───────────────────────────────────────────────────────────
+const columnPinning = ref({ left: ["time"] });
+
+// ─── Max volume for bar scaling ───────────────────────────────────────────────
+const maxVolume = computed(() =>
+  Math.max(1, ...candles.value.map((c) => c.volume ?? 0)),
+);
 
 const columns: import("@nuxt/ui").TableColumn<TableRow>[] = [
   { accessorKey: "time", header: "Date/Time" },
@@ -154,6 +170,33 @@ const columns: import("@nuxt/ui").TableColumn<TableRow>[] = [
         },
         row.original.change,
       ),
+  },
+  {
+    accessorKey: "volume",
+    header: "Volume",
+    cell: ({ row }) => {
+      const pct = maxVolume.value
+        ? (row.original._volumeRaw / maxVolume.value) * 100
+        : 0;
+      return h("div", { class: "flex items-center gap-2 min-w-[90px]" }, [
+        h("div", { class: "flex-1 h-1.5 rounded-full bg-slate-700 overflow-hidden" }, [
+          h("div", {
+            class: "h-full rounded-full transition-all duration-300",
+            style: {
+              width: `${pct.toFixed(1)}%`,
+              background: row.original._bull
+                ? "rgb(74 222 128)"
+                : "rgb(248 113 113)",
+            },
+          }),
+        ]),
+        h(
+          "span",
+          { class: "text-xs tabular-nums text-slate-300 shrink-0" },
+          row.original.volume,
+        ),
+      ]);
+    },
   },
   {
     accessorKey: "trend",
@@ -331,10 +374,18 @@ const displaySymbol = computed(() =>
         </div>
       </template>
 
-      <UTable sticky virtualize :data="tableRows" :columns="columns" class="w-full max-h-[712px]" :ui="{
-        th: 'text-slate-400 text-xs uppercase tracking-wider',
-        td: 'text-sm tabular-nums',
-      }" />
+      <UTable
+        sticky
+        virtualize
+        :data="tableRows"
+        :columns="columns"
+        :column-pinning="columnPinning"
+        class="w-full max-h-[712px]"
+        :ui="{
+          th: 'text-slate-400 text-xs uppercase tracking-wider',
+          td: 'text-sm tabular-nums',
+        }"
+      />
     </UCard>
   </UContainer>
 </template>
