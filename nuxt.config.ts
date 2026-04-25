@@ -8,7 +8,7 @@ export default defineNuxtConfig({
   },
   vite: {
     optimizeDeps: {
-      include: ["@vue/devtools-core", "@vue/devtools-kit", "vue3-apexcharts"],
+      include: ["@vue/devtools-core", "@vue/devtools-kit", "vue3-apexcharts", "lightweight-charts"],
       exclude: ["@mathieuc/tradingview"],
     },
     ssr: {

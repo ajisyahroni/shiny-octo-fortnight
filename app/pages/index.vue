@@ -12,11 +12,10 @@ interface Candle {
 
 // ─── Query params (controllable) ─────────────────────────────────────────────
 const symbol = ref("FX_IDC:XAUIDRG");
-const range = ref("50");
-const period = ref("1W");
+const range = ref("100");
+const period = ref("60");
 
 const PERIOD_OPTIONS = [
-  { label: "1 Min", value: "1" },
   { label: "5 Min", value: "5" },
   { label: "15 Min", value: "15" },
   { label: "30 Min", value: "30" },
@@ -41,6 +40,17 @@ const candles = ref<Candle[]>([]);
 const isConnected = ref(false);
 const isLoading = ref(false);
 const lastUpdate = ref<Date | null>(null);
+
+const formattedCandles = computed(() => candles.value
+  .slice() // avoid mutating original array
+  .sort((a, b) => a.time - b.time)
+  .map((c) => ({
+    time: c.time,
+    open: c.open,
+    high: c.high,
+    low: c.low,
+    close: c.close,
+  })))
 
 let wsInstance: WebSocket | null = null;
 
@@ -112,6 +122,10 @@ const tableRows = computed(() =>
           day: "2-digit",
           month: "short",
           year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+
         }),
         open: fmt.format(c.open),
         high: fmt.format(c.high),
@@ -220,8 +234,8 @@ const columns: import("@nuxt/ui").TableColumn<TableRow>[] = [
 // ─── Stats ────────────────────────────────────────────────────────────────────
 const stats = computed(() => {
   if (!candles.value.length) return null;
-  const last = candles.value.at(-1)!;
-  const first = candles.value.at(0)!;
+  const last = candles.value.at(0)!;
+  const first = candles.value.at(-1)!;
   const chg = last.close - first.open;
   const pct = first.open ? ((chg / first.open) * 100).toFixed(2) : "0.00";
   const bull = chg >= 0;
@@ -355,7 +369,9 @@ const displaySymbol = computed(() =>
         <UIcon name="i-lucide-chart-no-axes-combined" class="text-4xl" />
         <p class="text-sm">No data received yet</p>
       </div>
-      <CandleChart v-else :data="candles" :symbol="displaySymbol" />
+      <!-- <CandleChart v-else :data="candles" :symbol="displaySymbol" /> -->
+      <LightweightCandleStick v-else :data="formattedCandles" />
+
     </UCard>
 
     <!-- ── Data Table ── -->
@@ -374,18 +390,11 @@ const displaySymbol = computed(() =>
         </div>
       </template>
 
-      <UTable
-        sticky
-        virtualize
-        :data="tableRows"
-        :columns="columns"
-        :column-pinning="columnPinning"
-        class="w-full max-h-[712px]"
-        :ui="{
+      <UTable sticky virtualize :data="tableRows" :columns="columns" :column-pinning="columnPinning"
+        class="w-full max-h-[712px]" :ui="{
           th: 'text-slate-400 text-xs uppercase tracking-wider',
           td: 'text-sm tabular-nums',
-        }"
-      />
+        }" />
     </UCard>
   </UContainer>
 </template>
