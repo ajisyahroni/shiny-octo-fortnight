@@ -23,7 +23,7 @@ const buildSeries = (data: Candle[]) => [
     data: [...data]
       .sort((a, b) => a.time - b.time)
       .map((c) => ({
-        x: new Date(c.time * 1000),
+        x: new Date(c.time),
         y: [c.open, c.high, c.low, c.close],
       })),
   },
@@ -35,7 +35,7 @@ const series = ref(buildSeries(props.data));
 const options = computed(() => ({
   chart: {
     type: "candlestick" as const,
-    height: 400,
+    height: 500,
     toolbar: { show: true },
     animations: { enabled: false }, // disable for financial data – less jank on updates
     background: "transparent",
@@ -107,7 +107,7 @@ watch(
     <ApexChart
       ref="chartRef"
       type="candlestick"
-      height="400"
+      height="500"
       :options="options"
       :series="series"
       class="w-full"
