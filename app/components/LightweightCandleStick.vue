@@ -8,7 +8,7 @@ import type { IChartApi, ISeriesApi } from 'lightweight-charts'
 
 const props = defineProps<{
     data: {
-        time: string,
+        time: any,
         open: number,
         high: number,
         low: number,

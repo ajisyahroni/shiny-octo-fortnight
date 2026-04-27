@@ -12,28 +12,27 @@ interface Candle {
 
 // ─── Query params (controllable) ─────────────────────────────────────────────
 const symbol = ref("FX_IDC:XAUIDRG");
-const range = ref("100");
-const period = ref("60");
+const range = ref("390");
+const period = ref("1");
 
-const PERIOD_OPTIONS = [
-  { label: "5 Min", value: "5" },
-  { label: "15 Min", value: "15" },
-  { label: "30 Min", value: "30" },
-  { label: "1 Hour", value: "60" },
-  { label: "4 Hour", value: "240" },
-  { label: "1 Day", value: "1D" },
-  { label: "1 Week", value: "1W" },
-  { label: "1 Month", value: "1M" },
+// ─── Time-range presets ───────────────────────────────────────────────────────
+const TIME_RANGES = [
+  { label: "1D",   period: "1",   range: "390"   }, // 1-min bars for 1 trading day
+  { label: "1W",   period: "5",   range: "390"   }, // 5-min bars for ~1 week
+  { label: "1M",   period: "60",  range: "480"   }, // 1-hour bars for ~1 month
+  { label: "1Y",   period: "1D",  range: "252"   }, // daily bars for 1 year
+  { label: "5Y",   period: "1W",  range: "260"   }, // weekly bars for 5 years
+  { label: "All",  period: "1M",  range: "10000" }, // monthly bars, max history
 ];
 
-const RANGE_OPTIONS = [
-  { label: "1", value: "1" },
-  { label: "10", value: "10" },
-  { label: "50", value: "50" },
-  { label: "100", value: "100" },
-  { label: "1000", value: "1000" },
-  { label: "10.000", value: "10000" },
-];
+const activeRange = ref("1D");
+
+function selectRange(preset: (typeof TIME_RANGES)[number]) {
+  activeRange.value = preset.label;
+  period.value = preset.period;
+  range.value = preset.range;
+  connect();
+}
 
 // ─── WebSocket ────────────────────────────────────────────────────────────────
 const candles = ref<Candle[]>([]);
@@ -307,39 +306,40 @@ const displaySymbol = computed(() =>
     </div>
 
     <!-- ── Control Panel ── -->
-    <UCard class="mb-6 bg-slate-900 border border-slate-800">
-      <template #header>
-        <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-sliders-horizontal" class="text-slate-400" />
-          <span class="text-sm font-semibold text-slate-300">Chart Controls</span>
-        </div>
-      </template>
+    <div class="mb-6 flex flex-col sm:flex-row sm:items-center gap-3">
+      <!-- Symbol input -->
+      <UInput
+        v-model="symbol"
+        placeholder="e.g. FX_IDC:XAUIDRG"
+        icon="i-lucide-search"
+        class="w-full sm:w-64"
+        @keyup.enter="connect"
+      />
 
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-        <!-- Symbol -->
-        <UFormField label="Symbol" name="symbol">
-          <UInput v-model="symbol" placeholder="e.g. FX_IDC:XAUIDRG" icon="i-lucide-search" class="w-full" />
-        </UFormField>
-
-        <!-- Period -->
-        <UFormField label="Timeframe (Period)" name="period">
-          <USelect v-model="period" :items="PERIOD_OPTIONS" value-key="value" label-key="label" class="w-full" />
-        </UFormField>
-
-        <!-- Range -->
-        <UFormField label="Range" name="range">
-          <USelect v-model="range" :items="RANGE_OPTIONS" value-key="value" label-key="label" class="w-full" />
-        </UFormField>
+      <!-- Time-range pill buttons -->
+      <div class="flex items-center gap-1 rounded-lg bg-slate-800 p-1 border border-slate-700">
+        <button
+          v-for="preset in TIME_RANGES"
+          :key="preset.label"
+          class="px-3 py-1.5 rounded-md text-xs font-semibold transition-all duration-150"
+          :class="activeRange === preset.label
+            ? 'bg-primary-500 text-white shadow'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'"
+          @click="selectRange(preset)"
+        >
+          {{ preset.label }}
+        </button>
       </div>
 
-      <template #footer>
-        <div class="flex justify-end">
-          <UButton icon="i-lucide-refresh-cw" :loading="isLoading" color="primary" @click="connect">
-            Apply & Reconnect
-          </UButton>
-        </div>
-      </template>
-    </UCard>
+      <!-- Manual reconnect -->
+      <UButton
+        icon="i-lucide-refresh-cw"
+        :loading="isLoading"
+        color="neutral"
+        variant="subtle"
+        @click="connect"
+      />
+    </div>
 
     <!-- ── Candlestick Chart ── -->
     <UCard class="mb-6 bg-slate-900 border border-slate-800">

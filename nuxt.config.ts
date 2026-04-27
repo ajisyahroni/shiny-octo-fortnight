@@ -23,6 +23,6 @@ export default defineNuxtConfig({
       inline: [],
     },
   },
-  modules: ["@nuxt/ui", "@nuxthub/core", "@vueuse/nuxt"],
+  modules: ["@nuxt/ui", "@nuxthub/core", "@vueuse/nuxt" ,  'nuxt-tradingview'],
   css: ["~/assets/css/main.css"],
 });
