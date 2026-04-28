@@ -29,6 +29,92 @@ const formattedCandles = computed(() =>
 
 const UBadge = resolveComponent("UBadge");
 const UButton = resolveComponent("UButton");
+
+// ── Add Transaction form ──────────────────────────────────────────
+const isOpen = ref(false);
+
+type TrxForm = {
+  nominal: string;
+  jumlah_kilo: string;
+  kode_pembeli: string;
+  kode_penjual: string;
+  created_at: string;
+};
+
+type SavedFields = Omit<TrxForm, "created_at">;
+
+const SESSION_KEY = "belajar_trx_last_form";
+
+/** Format a Date as "YYYY-MM-DDTHH:mm" for datetime-local input */
+function toDatetimeLocal(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+    `T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  );
+}
+
+function loadSavedFields(): SavedFields {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (raw) return JSON.parse(raw) as SavedFields;
+  } catch {}
+  return { nominal: "", jumlah_kilo: "", kode_pembeli: "", kode_penjual: "" };
+}
+
+function saveFields(f: TrxForm) {
+  const { created_at: _ignored, ...rest } = f;
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(rest));
+}
+
+const defaultForm = (): TrxForm => ({
+  ...loadSavedFields(),
+  created_at: toDatetimeLocal(new Date()),
+});
+
+const form = reactive<TrxForm>(defaultForm());
+
+type FormErrors = Partial<Record<keyof TrxForm, string>>;
+const errors = reactive<FormErrors>({});
+
+// Restore saved fields + refresh created_at every time the drawer opens
+watch(isOpen, (open) => {
+  if (!open) return;
+  const saved = loadSavedFields();
+  Object.assign(form, { ...saved, created_at: toDatetimeLocal(new Date()) });
+  Object.keys(errors).forEach((k) => delete (errors as any)[k]);
+});
+
+function validateForm(): boolean {
+  const e: FormErrors = {};
+  if (!form.nominal || isNaN(Number(form.nominal)) || Number(form.nominal) <= 0)
+    e.nominal = "Nominal harus angka positif";
+  if (!form.jumlah_kilo || isNaN(Number(form.jumlah_kilo)) || Number(form.jumlah_kilo) <= 0)
+    e.jumlah_kilo = "Jumlah kilo harus angka positif";
+  if (!form.kode_pembeli.trim())
+    e.kode_pembeli = "Kode pembeli wajib diisi";
+  if (!form.kode_penjual.trim())
+    e.kode_penjual = "Kode penjual wajib diisi";
+  Object.assign(errors, e);
+  return Object.keys(e).length === 0;
+}
+
+function clearError(field: keyof TrxForm) {
+  delete errors[field];
+}
+
+function submitTrx() {
+  if (!validateForm()) return;
+  trx.create({
+    nominal: Number(form.nominal),
+    jumlah_kilo: Number(form.jumlah_kilo),
+    kode_pembeli: form.kode_pembeli.trim(),
+    kode_penjual: form.kode_penjual.trim(),
+    created_at: form.created_at ? new Date(form.created_at) : new Date(),
+  });
+  saveFields(form); // persist non-time fields for next open
+  isOpen.value = false;
+}
 const expanded = ref({ 1: false });
 const candleColumns: TableColumn<
   Candle & {
@@ -227,10 +313,80 @@ function seeding() {
 </script>
 <template>
   <UContainer>
-    <div class="mb-4">
+    <div class="mb-4 flex flex-wrap items-center gap-2">
       <UButton @click="seeding">Init Seeding</UButton>
-      <UButton @click="trx.clear()" variant="soft">Clear Data</UButton>
+      <UButton @click="trx.clear()" variant="soft" color="error">Clear Data</UButton>
+      <UButton
+        icon="i-lucide-plus"
+        color="primary"
+        @click="isOpen = true"
+      >Tambah Transaksi</UButton>
     </div>
+
+    <!-- Add Transaction Slide-over -->
+    <USlideover v-model:open="isOpen" title="Tambah Transaksi" description="Isi detail transaksi baru" side="right">
+      <template #body>
+        <div class="p-6 space-y-5">
+          <!-- Nominal -->
+          <UFormField label="Nominal (Rp)" :error="errors.nominal" required>
+            <UInput
+              v-model="form.nominal"
+              type="number"
+              placeholder="Contoh: 45000"
+              class="w-full"
+              @update:model-value="clearError('nominal')"
+            />
+          </UFormField>
+
+          <!-- Jumlah Kilo -->
+          <UFormField label="Jumlah (kg)" :error="errors.jumlah_kilo" required>
+            <UInput
+              v-model="form.jumlah_kilo"
+              type="number"
+              placeholder="Contoh: 10"
+              class="w-full"
+              @update:model-value="clearError('jumlah_kilo')"
+            />
+          </UFormField>
+
+          <!-- Kode Pembeli -->
+          <UFormField label="Kode Pembeli" :error="errors.kode_pembeli" required>
+            <UInput
+              v-model="form.kode_pembeli"
+              placeholder="Contoh: B001"
+              class="w-full"
+              @update:model-value="clearError('kode_pembeli')"
+            />
+          </UFormField>
+
+          <!-- Kode Penjual -->
+          <UFormField label="Kode Penjual" :error="errors.kode_penjual" required>
+            <UInput
+              v-model="form.kode_penjual"
+              placeholder="Contoh: S001"
+              class="w-full"
+              @update:model-value="clearError('kode_penjual')"
+            />
+          </UFormField>
+
+          <!-- Waktu Transaksi -->
+          <UFormField label="Waktu Transaksi" hint="Opsional – kosongkan untuk sekarang">
+            <UInput
+              v-model="form.created_at"
+              type="datetime-local"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+      </template>
+
+      <template #footer>
+        <div class="flex justify-end gap-3 px-6 py-4">
+          <UButton variant="ghost" color="neutral" @click="isOpen = false">Batal</UButton>
+          <UButton icon="i-lucide-save" @click="submitTrx">Simpan</UButton>
+        </div>
+      </template>
+    </USlideover>
 
     <CandleChart :data="candles" symbol="Cabai" />
 
