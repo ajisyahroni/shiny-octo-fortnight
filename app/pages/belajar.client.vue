@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { TrxBuilder, type Candle, type Transaction } from "@/utils/trx-builder";
 import type { TableColumn } from "@nuxt/ui";
+import { U } from "vue-router/dist/index-D_VEAp3P.js";
 import CandleChart from "~/components/CandleChart.vue";
 
 const trx = new TrxBuilder(new LocalStorageTrx());
@@ -89,12 +90,14 @@ function validateForm(): boolean {
   const e: FormErrors = {};
   if (!form.nominal || isNaN(Number(form.nominal)) || Number(form.nominal) <= 0)
     e.nominal = "Nominal harus angka positif";
-  if (!form.jumlah_kilo || isNaN(Number(form.jumlah_kilo)) || Number(form.jumlah_kilo) <= 0)
+  if (
+    !form.jumlah_kilo ||
+    isNaN(Number(form.jumlah_kilo)) ||
+    Number(form.jumlah_kilo) <= 0
+  )
     e.jumlah_kilo = "Jumlah kilo harus angka positif";
-  if (!form.kode_pembeli.trim())
-    e.kode_pembeli = "Kode pembeli wajib diisi";
-  if (!form.kode_penjual.trim())
-    e.kode_penjual = "Kode penjual wajib diisi";
+  if (!form.kode_pembeli.trim()) e.kode_pembeli = "Kode pembeli wajib diisi";
+  if (!form.kode_penjual.trim()) e.kode_penjual = "Kode penjual wajib diisi";
   Object.assign(errors, e);
   return Object.keys(e).length === 0;
 }
@@ -310,21 +313,358 @@ function seeding() {
     transactionsPerDay: 15,
   });
 }
+
+const DEFAULT_PRICE = 50_000; // harga dasar untuk pricing engine, bisa diubah-ubah untuk testing
+const DEFAULT_SPREAD = 0.02; // spread 2% untuk pricing engine
+const DEFAULT_INITIAL_INVENTORY = 1000; // stok awal broker dalam kg
+
+const pricingEngine = new PricingEngine(
+  trx,
+  DEFAULT_PRICE,
+  new LocalStorageSpread(),
+  DEFAULT_SPREAD,
+);
+const broker = new BrokerEngine(
+  trx,
+  pricingEngine,
+  new LocalStorageInventory(),
+  DEFAULT_INITIAL_INVENTORY,
+);
+
+const spreadInput = ref(pricingEngine.spread.value * 100);
+const inventoryInput = ref(broker.inventory.value);
+
+function applyConfig() {
+  const spread = Number(spreadInput.value) / 100;
+  const inventory = Number(inventoryInput.value);
+
+  if (!isNaN(spread)) {
+    pricingEngine.setSpread(spread);
+  }
+
+  if (!isNaN(inventory)) {
+    broker.setInventory(inventory);
+  }
+}
+
+function resetConfig() {
+  spreadInput.value = 2;
+  inventoryInput.value = 1000;
+
+  pricingEngine.setSpread(0.02);
+  broker.setInventory(1000);
+}
+
+const buyTotal = computed(() => {
+  const amount = Number(buyAmount.value);
+  if (!amount) return 0;
+  return amount * pricingEngine.getBuyPrice();
+});
+
+const sellTotal = computed(() => {
+  const amount = Number(sellAmount.value);
+  if (!amount) return 0;
+  return amount * pricingEngine.getSellPrice();
+});
+
+const toast = useToast();
+
+const buyAmount = ref(0);
+const sellAmount = ref(0);
+function createBrokerTrx(side?: "buy" | "sell") {
+  const order: OrderForm = {
+    side: side || (Math.random() > 0.5 ? "buy" : "sell"),
+    jumlah_kilo: side === "buy" ? buyAmount.value : sellAmount.value,
+    user_id: `U${Math.floor(Math.random() * 1000)
+      .toString()
+      .padStart(3, "0")}`,
+  };
+
+  try {
+    order.side === "buy"
+      ? broker.buy(order.user_id, order.jumlah_kilo)
+      : broker.sell(order.user_id, order.jumlah_kilo);
+
+    toast.add({
+      title: "Successs",
+      description: `${order.side === "buy" ? "Bought" : "Sold"} ${order.jumlah_kilo} kg by ${order.user_id}`,
+      icon: "i-lucide-check",
+    });
+  } catch (e: any) {
+    toast.add({
+      title: "Error",
+      description: e.message || "Gagal melakukan transaksi",
+      icon: "i-lucide-triangle-alert",
+      color: "error",
+    });
+  }
+}
+
+const portfolio = new PortfolioEngine(trx);
+
+const positionList = computed(() =>
+  Object.entries(portfolio.getPositions())
+    .map(([user, qty]) => ({
+      user,
+      qty,
+    }))
+    .sort((a, b) => b.qty - a.qty),
+);
 </script>
 <template>
   <UContainer>
-    <div class="mb-4 flex flex-wrap items-center gap-2">
-      <UButton @click="seeding">Init Seeding</UButton>
-      <UButton @click="trx.clear()" variant="soft" color="error">Clear Data</UButton>
-      <UButton
-        icon="i-lucide-plus"
-        color="primary"
-        @click="isOpen = true"
-      >Tambah Transaksi</UButton>
+    <div
+      class="mb-6 p-5 rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/70 to-slate-900/40"
+    >
+      <!-- TITLE -->
+      <div class="text-2xl font-bold text-white">
+        Simulasi Transaksi Cabai 🌶️
+      </div>
+
+      <!-- SUBTITLE -->
+      <div class="mt-1 text-sm text-slate-400">
+        Platform simulasi jual beli cabai berbasis model broker dengan
+        visualisasi candlestick
+      </div>
+
+      <!-- DESCRIPTION -->
+      <div class="mt-3 text-xs text-slate-500 max-w-2xl leading-relaxed">
+        Halaman ini mensimulasikan aktivitas perdagangan cabai di mana pengguna
+        dapat melakukan transaksi
+        <span class="text-green-400 font-medium">buy</span> dan
+        <span class="text-red-400 font-medium">sell</span> melalui broker.
+        Setiap transaksi akan mempengaruhi harga pasar, volume perdagangan,
+        serta membentuk data candlestick yang merepresentasikan pergerakan harga
+        dari waktu ke waktu.
+      </div>
+
+      <!-- META INFO -->
+      <div class="mt-4 flex flex-wrap gap-4 text-xs text-slate-500">
+        <div>📊 Data: Transaksi Real-time (Simulasi)</div>
+        <div>📈 Visualisasi: Candlestick (OHLC)</div>
+        <div>🏪 Model: Broker (Inventory-based)</div>
+      </div>
     </div>
 
+    <!--  -->
+    <div class="mb-4 p-4 rounded-xl border border-slate-800 bg-slate-900/50">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <!-- LEFT: Title -->
+        <div>
+          <div class="text-sm text-slate-400">Kontrol Data</div>
+          <div class="text-lg font-semibold text-white">
+            Simulasi Market Cabai
+          </div>
+        </div>
+
+        <!-- RIGHT: Actions -->
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            icon="i-lucide-database"
+            color="primary"
+            variant="soft"
+            @click="seeding"
+          >
+            Seeding
+          </UButton>
+
+          <UButton
+            icon="i-lucide-trash-2"
+            color="error"
+            variant="soft"
+            @click="trx.clear()"
+          >
+            Reset
+          </UButton>
+
+          <UButton icon="i-lucide-plus" color="primary" @click="isOpen = true">
+            Transaksi Manual
+          </UButton>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-6 p-4 rounded-xl border border-slate-800 bg-slate-900/50">
+      <!-- HEADER -->
+      <div class="mb-4">
+        <div class="text-sm text-slate-400">Pengaturan Sistem</div>
+        <div class="text-lg font-semibold text-white">Konfigurasi Broker</div>
+        <div class="text-xs text-slate-500">
+          Atur parameter broker seperti spread harga dan stok inventory
+        </div>
+      </div>
+
+      <!-- FORM -->
+      <div class="grid grid-cols-2 gap-4">
+        <!-- SPREAD -->
+        <div class="space-y-2">
+          <div class="text-xs text-slate-400">Spread (%)</div>
+
+          <UInput type="number" v-model="spreadInput" placeholder="Contoh: 2" />
+
+          <div class="text-xs text-slate-500">
+            Spread menentukan selisih harga beli & jual
+          </div>
+        </div>
+
+        <!-- INVENTORY -->
+        <div class="space-y-2">
+          <div class="text-xs text-slate-400">Stok Broker (kg)</div>
+
+          <UInput
+            type="number"
+            v-model="inventoryInput"
+            placeholder="Contoh: 1000"
+          />
+
+          <div class="text-xs text-slate-500">
+            Jumlah stok yang dimiliki broker
+          </div>
+        </div>
+      </div>
+
+      <!-- ACTION -->
+      <div class="mt-4 flex justify-end gap-2">
+        <UButton variant="ghost" @click="resetConfig"> Reset </UButton>
+
+        <UButton color="primary" icon="i-lucide-save" @click="applyConfig">
+          Terapkan
+        </UButton>
+      </div>
+    </div>
+
+    <!--  -->
+    <div class="mt-6 p-4 rounded-xl border border-slate-800 bg-slate-900/50">
+      <!-- HEADER -->
+      <div class="mb-4 flex items-center justify-between">
+        <div>
+          <div class="text-sm text-slate-400">Broker Simulation</div>
+          <div class="text-lg font-semibold text-white">
+            Simulasi Buy & Sell
+          </div>
+          <div class="text-xs text-slate-500">
+            Berikut mensimulasikan aktivitas buy dan sell yang dilakukan oleh
+            user
+          </div>
+        </div>
+
+        <!-- INVENTORY -->
+        <div class="text-right">
+          <div class="text-xs text-slate-400">Stok Broker</div>
+          <div class="text-sm font-semibold text-white tabular-nums">
+            {{ broker.inventory }} kg
+          </div>
+        </div>
+      </div>
+
+      <!-- CONTENT -->
+      <div class="grid grid-cols-2 gap-4">
+        <!-- BUY SIDE -->
+        <div class="flex flex-col space-y-4">
+          <!-- HEADER -->
+          <div class="text-center">
+            <div class="text-xs text-slate-400 uppercase tracking-wide">
+              Harga Beli
+            </div>
+            <div class="text-2xl font-bold text-green-400 tabular-nums">
+              Rp {{ pricingEngine.getBuyPrice().toLocaleString("id-ID") }}
+            </div>
+          </div>
+
+          <!-- INPUT + TOTAL -->
+          <div class="space-y-2 w-full">
+            <div class="flex gap-2">
+              <UInput
+                v-model="buyAmount"
+                type="number"
+                placeholder="Jumlah (kg)"
+                class="flex-1"
+              >
+                <template #trailing>
+                  <span class="text-xs text-slate-400">kg</span>
+                </template>
+              </UInput>
+
+              <UButton
+                icon="i-lucide-plus"
+                color="success"
+                size="sm"
+                class="shrink-0 px-4"
+                :disabled="!buyAmount || Number(buyAmount) <= 0"
+                @click="createBrokerTrx('buy')"
+              >
+                Beli
+              </UButton>
+            </div>
+
+            <!-- TOTAL -->
+            <div class="flex justify-between text-sm px-1">
+              <span class="text-slate-400">Total Pembelian</span>
+              <span class="font-semibold text-green-300 tabular-nums">
+                Rp {{ buyTotal.toLocaleString("id-ID") }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- SELL SIDE -->
+        <div class="flex flex-col space-y-4 border-l border-slate-800 pl-4">
+          <!-- HEADER -->
+          <div class="text-center">
+            <div class="text-xs text-slate-400 uppercase tracking-wide">
+              Harga Jual
+            </div>
+            <div class="text-2xl font-bold text-red-400 tabular-nums">
+              Rp {{ pricingEngine.getSellPrice().toLocaleString("id-ID") }}
+            </div>
+          </div>
+
+          <!-- INPUT + TOTAL -->
+          <div class="space-y-2 w-full">
+            <div class="flex gap-2">
+              <UInput
+                v-model="sellAmount"
+                type="number"
+                placeholder="Jumlah (kg)"
+                class="flex-1"
+              >
+                <template #trailing>
+                  <span class="text-xs text-slate-400">kg</span>
+                </template>
+              </UInput>
+
+              <UButton
+                icon="i-lucide-minus"
+                color="error"
+                size="sm"
+                class="shrink-0 px-4"
+                :disabled="!sellAmount || Number(sellAmount) <= 0"
+                @click="createBrokerTrx('sell')"
+              >
+                Jual
+              </UButton>
+            </div>
+
+            <!-- TOTAL -->
+            <div class="flex justify-between text-sm px-1">
+              <span class="text-slate-400">Total Penjualan</span>
+              <span class="font-semibold text-red-300 tabular-nums">
+                Rp {{ sellTotal.toLocaleString("id-ID") }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!--  -->
+
     <!-- Add Transaction Slide-over -->
-    <USlideover v-model:open="isOpen" title="Tambah Transaksi" description="Isi detail transaksi baru" side="right">
+    <USlideover
+      v-model:open="isOpen"
+      title="Tambah Transaksi"
+      description="Isi detail transaksi baru"
+      side="right"
+    >
       <template #body>
         <div class="p-6 space-y-5">
           <!-- Nominal -->
@@ -350,7 +690,11 @@ function seeding() {
           </UFormField>
 
           <!-- Kode Pembeli -->
-          <UFormField label="Kode Pembeli" :error="errors.kode_pembeli" required>
+          <UFormField
+            label="Kode Pembeli"
+            :error="errors.kode_pembeli"
+            required
+          >
             <UInput
               v-model="form.kode_pembeli"
               placeholder="Contoh: B001"
@@ -360,7 +704,11 @@ function seeding() {
           </UFormField>
 
           <!-- Kode Penjual -->
-          <UFormField label="Kode Penjual" :error="errors.kode_penjual" required>
+          <UFormField
+            label="Kode Penjual"
+            :error="errors.kode_penjual"
+            required
+          >
             <UInput
               v-model="form.kode_penjual"
               placeholder="Contoh: S001"
@@ -370,7 +718,10 @@ function seeding() {
           </UFormField>
 
           <!-- Waktu Transaksi -->
-          <UFormField label="Waktu Transaksi" hint="Opsional – kosongkan untuk sekarang">
+          <UFormField
+            label="Waktu Transaksi"
+            hint="Opsional – kosongkan untuk sekarang"
+          >
             <UInput
               v-model="form.created_at"
               type="datetime-local"
@@ -382,28 +733,148 @@ function seeding() {
 
       <template #footer>
         <div class="flex justify-end gap-3 px-6 py-4">
-          <UButton variant="ghost" color="neutral" @click="isOpen = false">Batal</UButton>
+          <UButton variant="ghost" color="neutral" @click="isOpen = false"
+            >Batal</UButton
+          >
           <UButton icon="i-lucide-save" @click="submitTrx">Simpan</UButton>
         </div>
       </template>
     </USlideover>
 
-    <CandleChart :data="candles" symbol="Cabai" />
+    <div class="mt-6 p-4 rounded-xl border border-slate-800 bg-slate-900/50">
+      <!-- HEADER -->
+      <div class="mb-4 flex items-center justify-between">
+        <!-- Title -->
+        <div>
+          <div class="text-sm text-slate-400">Market Overview</div>
+          <div class="text-lg font-semibold text-white">Candlestick Cabai</div>
+          <div class="text-xs text-slate-500">
+            Visualisasi pergerakan harga berdasarkan transaksi pasar
+          </div>
+        </div>
 
-    <UTable
-      :data="formattedCandles"
-      :columns="candleColumns"
-      v-model:expanded="expanded"
-      :ui="{ tr: 'data-[expanded=true]:bg-elevated/50' }"
-      class="flex-1 mt-4"
-    >
-      <template #expanded="{ row }">
+        <!-- Optional: Info kecil -->
+        <div class="text-xs text-slate-500">Interval: Harian</div>
+      </div>
+
+      <!-- CHART -->
+      <div class="rounded-lg overflow-hidden border border-slate-800">
+        <CandleChart :data="candles" symbol="Cabai" />
+      </div>
+    </div>
+
+    <div class="mt-6 p-4 rounded-xl border border-slate-800 bg-slate-900/50">
+      <!-- HEADER -->
+      <div class="mb-4 flex items-center justify-between">
+        <!-- Title -->
+        <div>
+          <div class="text-sm text-slate-400">Market Data</div>
+          <div class="text-lg font-semibold text-white">
+            Riwayat Candlestick
+          </div>
+          <div class="text-xs text-slate-500">
+            Detail OHLC dan volume berdasarkan agregasi transaksi
+          </div>
+        </div>
+
+        <!-- Info kanan -->
+        <div class="text-xs text-slate-500">
+          Total: {{ formattedCandles.length }} candle
+        </div>
+      </div>
+
+      <!-- TABLE WRAPPER -->
+      <div class="rounded-lg border border-slate-800 overflow-hidden">
         <UTable
-          :data="row.original.transactions || []"
-          :columns="trxColumns"
-          class="ml-4"
-        />
-      </template>
-    </UTable>
+          :data="formattedCandles"
+          :columns="candleColumns"
+          v-model:expanded="expanded"
+          :ui="{ tr: 'data-[expanded=true]:bg-slate-800/40' }"
+          class="flex-1"
+        >
+          <template #expanded="{ row }">
+            <div class="bg-slate-900/40 p-3">
+              <div class="text-xs text-slate-400 mb-2">Detail Transaksi</div>
+
+              <UTable
+                :data="row.original.transactions || []"
+                :columns="trxColumns"
+                class="ml-2"
+              />
+            </div>
+          </template>
+        </UTable>
+      </div>
+    </div>
+
+    <div class="mt-6 p-4 rounded-xl border border-slate-800 bg-slate-900/50">
+      <!-- HEADER -->
+      <div class="mb-4 flex items-center justify-between">
+        <div>
+          <div class="text-sm text-slate-400">Portfolio</div>
+          <div class="text-lg font-semibold text-white">Kepemilikan User</div>
+          <div class="text-xs text-slate-500">
+            Ringkasan jumlah cabai yang dimiliki oleh masing-masing user
+          </div>
+        </div>
+
+        <div class="text-xs text-slate-500">
+          Total User: {{ positionList.length }}
+        </div>
+      </div>
+
+      <!-- TABLE -->
+      <div class="rounded-lg border border-slate-800 overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-800/50 text-slate-400">
+            <tr>
+              <th class="text-left px-4 py-2">User</th>
+              <th class="text-right px-4 py-2">Kepemilikan (kg)</th>
+              <th class="text-right px-4 py-2">Status</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <tr
+              v-for="row in positionList"
+              :key="row.user"
+              class="border-t border-slate-800"
+            >
+              <!-- USER -->
+              <td class="px-4 py-2 text-white font-medium">
+                {{ row.user }}
+              </td>
+
+              <!-- QTY -->
+              <td class="px-4 py-2 text-right tabular-nums">
+                {{ row.qty }}
+              </td>
+
+              <!-- STATUS -->
+              <td class="px-4 py-2 text-right">
+                <span
+                  :class="[
+                    'text-xs font-semibold',
+                    row.qty > 0
+                      ? 'text-green-400'
+                      : row.qty < 0
+                        ? 'text-red-400'
+                        : 'text-slate-400',
+                  ]"
+                >
+                  {{
+                    row.qty > 0
+                      ? "Net Buyer"
+                      : row.qty < 0
+                        ? "Net Seller"
+                        : "Neutral"
+                  }}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </UContainer>
 </template>

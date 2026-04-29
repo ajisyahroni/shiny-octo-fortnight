@@ -4,11 +4,11 @@
 
 /** Represents a single commodity trade transaction. */
 export type Transaction = {
-  kode_pembeli: string;  // Buyer code
-  kode_penjual: string;  // Seller code
-  nominal: number;       // Price per kilo
-  jumlah_kilo: number;   // Quantity in kilograms
-  created_at: Date;      // When the transaction happened
+  kode_pembeli: string; // Buyer code
+  kode_penjual: string; // Seller code
+  nominal: number; // Price per kilo
+  jumlah_kilo: number; // Quantity in kilograms
+  created_at: Date; // When the transaction happened
 };
 
 /**
@@ -16,12 +16,12 @@ export type Transaction = {
  * within a specific time interval (hour, day, week, etc.).
  */
 export type Candle = {
-  time: number;               // Start of the interval, Unix timestamp (ms)
-  open: number;               // Price of the first transaction in the interval
-  high: number;               // Highest price in the interval
-  low: number;                // Lowest price in the interval
-  close: number;              // Price of the last transaction in the interval
-  volume: number;             // Total kilograms traded in the interval
+  time: number; // Start of the interval, Unix timestamp (ms)
+  open: number; // Price of the first transaction in the interval
+  high: number; // Highest price in the interval
+  low: number; // Lowest price in the interval
+  close: number; // Price of the last transaction in the interval
+  volume: number; // Total kilograms traded in the interval
   transactions?: Transaction[]; // Raw transactions that make up this candle
 };
 
@@ -37,7 +37,6 @@ type CandleInterval =
   | "year"
   | "3year"
   | "5year";
-
 
 // ─────────────────────────────────────────────
 // Helpers
@@ -134,7 +133,6 @@ function getBucketTimestamp(date: Date, interval: CandleInterval): number {
   }
 }
 
-
 // ─────────────────────────────────────────────
 // Storage
 // ─────────────────────────────────────────────
@@ -155,7 +153,7 @@ export interface TrxStorage {
  * Falls back gracefully to a no-op when run server-side (SSR).
  */
 export class LocalStorageTrx implements TrxStorage {
-  constructor(private key: string = "trx_data") { }
+  constructor(private key: string = "trx_data") {}
 
   /** Returns true only when running in a browser with localStorage available. */
   private isBrowser(): boolean {
@@ -187,7 +185,6 @@ export class LocalStorageTrx implements TrxStorage {
     localStorage.setItem(this.key, JSON.stringify(data));
   }
 }
-
 
 // ─────────────────────────────────────────────
 // Builder
@@ -255,8 +252,8 @@ export class TrxBuilder {
    * @returns `this` for method chaining
    */
   clear() {
-    this.data = [] as any;
-    this.storage.save(this.data as any);
+    this.data.value = [] as any;
+    this.storage.save(this.data.value);
     return this;
   }
 
@@ -306,5 +303,31 @@ export class TrxBuilder {
         };
       })
       .sort((a, b) => a.time - b.time); // Ensure chronological order
+  }
+}
+
+export class PortfolioEngine {
+  constructor(private trx: TrxBuilder) {}
+
+  getPositions(): Record<string, number> {
+    const positions: Record<string, number> = {};
+
+    for (const t of this.trx.get()) {
+      if (t.kode_pembeli !== "BROKER") {
+        positions[t.kode_pembeli] =
+          (positions[t.kode_pembeli] || 0) + t.jumlah_kilo;
+      }
+
+      if (t.kode_penjual !== "BROKER") {
+        positions[t.kode_penjual] =
+          (positions[t.kode_penjual] || 0) - t.jumlah_kilo;
+      }
+    }
+
+    return positions;
+  }
+
+  getPosition(userId: string): number {
+    return this.getPositions()[userId] || 0;
   }
 }

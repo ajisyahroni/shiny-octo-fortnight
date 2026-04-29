@@ -1,34 +1,148 @@
-Saya sedang membangun mini trading data engine menggunakan TypeScript dan Vue (Composition API).
+Berikut saya rapikan dan lengkapi **catatan belajar + progres Anda hari ini** supaya bisa jadi *continuable blueprint* (bisa dilanjut kapan saja tanpa kehilangan konteks).
 
-**Tujuan:**
-Membuat sistem yang dapat mengolah data transaksi (jual beli produk) menjadi candlestick (OHLCV) dan menampilkannya secara interaktif (table + chart), dengan arsitektur yang scalable seperti sistem trading nyata.
+Saya juga akan **menyelaraskan dengan apa yang sudah Anda tambahkan hari ini**: broker, inventory, pricing, portfolio, dan UI.
 
-**Progress Saat Ini:**
+---
 
-* Sudah memiliki model `Transaction` dan agregasi menjadi `Candle (OHLCV)`
-* Sudah implement fungsi `candles(interval)` dengan grouping berbasis waktu (hour, day, dll)
-* Sudah menghitung volume (Σ jumlah_kilo)
-* Sudah menggunakan reactive state (Vue) sehingga UI auto-update
-* Sudah membuat seeding data 1 bulan dengan simulasi random walk
-* Sudah implement storage abstraction (localStorage + SSR-safe pattern)
-* Sudah membuat UI:
+# 🧠 CATATAN PROYEK — MINI TRADING SYSTEM (CABAI)
 
-  * candlestick chart
-  * expandable table (parent = candle, child = transaksi)
+## 🎯 Tujuan Utama
 
-**Kondisi Saat Ini:**
+Membangun **mini trading engine berbasis broker** menggunakan:
 
-* Data masih berbasis local (localStorage)
-* Perhitungan masih full recompute (belum incremental)
-* Belum ada real-time update / streaming
-* Belum ada advanced metrics seperti VWAP
+* TypeScript (core logic)
+* Vue / Nuxt (Composition API, reactive UI)
 
-**Saya ingin lanjut ke arah:**
+Dengan kemampuan:
 
-1. Optimasi perhitungan (incremental candle update, bukan recompute semua)
-2. Tambah metrik market realistis (VWAP, value/turnover)
-3. Simulasi real-time transaction (streaming → update candle live)
-4. Integrasi chart yang lebih advanced (sync dengan data table)
-5. Arsitektur yang lebih production-ready (API / backend)
+```txt
+Transaksi → Aggregasi → Candlestick → UI Interaktif
+            ↓
+         Broker Logic
+            ↓
+      Portfolio & Inventory
+```
 
-Berikan saran langkah berikutnya yang paling impactful, beserta contoh implementasi yang clean dan scalable.
+---
+
+# 🏗️ ARSITEKTUR SAAT INI (UPDATED)
+
+## 1. Data Layer
+
+### ✔ `Transaction`
+
+* pembeli / penjual
+* harga (nominal)
+* jumlah (kg)
+* timestamp
+
+### ✔ `Candle (OHLCV)`
+
+* open, high, low, close
+* volume (Σ jumlah_kilo)
+* transactions (raw)
+
+---
+
+## 2. Engine Layer
+
+### ✔ `TrxBuilder`
+
+**Tanggung jawab:**
+
+* menyimpan transaksi
+* persist ke localStorage
+* generate candle (`candles(interval)`)
+
+---
+
+### ✔ `PricingEngine`
+
+**Tanggung jawab:**
+
+* menentukan harga buy / sell
+* berbasis:
+
+  * last candle (base price)
+  * spread (reactive + localStorage)
+
+---
+
+### ✔ `BrokerEngine`
+
+**Tanggung jawab:**
+
+* eksekusi transaksi:
+
+  * BUY → user beli dari broker
+  * SELL → user jual ke broker
+* mengelola:
+
+  * inventory (reactive + localStorage)
+
+---
+
+### ✔ `PortfolioEngine` ✅ (baru hari ini)
+
+**Tanggung jawab:**
+
+* menghitung kepemilikan user
+
+```txt
+posisi = total_beli - total_jual
+```
+
+---
+
+## 3. Storage Layer
+
+Menggunakan abstraction:
+
+```txt
+LocalStorage
+ ├── trx_data
+ ├── broker_inventory
+ └── broker_spread
+```
+
+✔ SSR-safe
+✔ modular (bisa diganti API nanti)
+
+---
+
+## 4. UI Layer
+
+Sudah punya:
+
+### ✔ Page Header
+
+* konteks simulasi trading cabai
+
+### ✔ Broker Panel
+
+* harga buy / sell
+* input jumlah
+* total transaksi
+* inventory broker
+
+### ✔ Config Panel
+
+* setting:
+
+  * spread
+  * inventory
+
+### ✔ Chart Panel
+
+* candlestick visualization
+
+### ✔ Table Panel
+
+* OHLC table
+* expandable transaksi
+
+### ✔ Portfolio Panel ✅
+
+* kepemilikan user
+
+---

@@ -35,7 +35,7 @@ const series = ref(buildSeries(props.data));
 const options = computed(() => ({
   chart: {
     type: "candlestick" as const,
-    height: 500,
+    height: 300,
     toolbar: { show: true },
     animations: { enabled: false }, // disable for financial data – less jank on updates
     background: "transparent",
