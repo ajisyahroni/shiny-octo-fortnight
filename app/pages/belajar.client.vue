@@ -371,19 +371,26 @@ const toast = useToast();
 
 const buyAmount = ref(0);
 const sellAmount = ref(0);
+const buyCreatedAt = ref(toDatetimeLocal(new Date()));
+const sellCreatedAt = ref(toDatetimeLocal(new Date()));
+
 function createBrokerTrx(side?: "buy" | "sell") {
+  const resolvedSide = side || (Math.random() > 0.5 ? "buy" : "sell");
   const order: OrderForm = {
-    side: side || (Math.random() > 0.5 ? "buy" : "sell"),
-    jumlah_kilo: side === "buy" ? buyAmount.value : sellAmount.value,
+    side: resolvedSide,
+    jumlah_kilo: resolvedSide === "buy" ? buyAmount.value : sellAmount.value,
     user_id: `U${Math.floor(Math.random() * 1000)
       .toString()
       .padStart(3, "0")}`,
+    created_at: resolvedSide === "buy"
+      ? (buyCreatedAt.value ? new Date(buyCreatedAt.value) : new Date())
+      : (sellCreatedAt.value ? new Date(sellCreatedAt.value) : new Date()),
   };
 
   try {
     order.side === "buy"
-      ? broker.buy(order.user_id, order.jumlah_kilo)
-      : broker.sell(order.user_id, order.jumlah_kilo);
+      ? broker.buy(order.user_id, order.jumlah_kilo, order.created_at)
+      : broker.sell(order.user_id, order.jumlah_kilo, order.created_at);
 
     toast.add({
       title: "Successs",
@@ -597,6 +604,16 @@ const positionList = computed(() =>
               </UButton>
             </div>
 
+            <!-- Waktu Beli -->
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-400 shrink-0">Waktu</span>
+              <input
+                v-model="buyCreatedAt"
+                type="datetime-local"
+                class="flex-1 rounded-md bg-slate-800 border border-slate-700 text-slate-200 text-xs px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-green-500/60"
+              />
+            </div>
+
             <!-- TOTAL -->
             <div class="flex justify-between text-sm px-1">
               <span class="text-slate-400">Total Pembelian</span>
@@ -643,6 +660,16 @@ const positionList = computed(() =>
               >
                 Jual
               </UButton>
+            </div>
+
+            <!-- Waktu Jual -->
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-400 shrink-0">Waktu</span>
+              <input
+                v-model="sellCreatedAt"
+                type="datetime-local"
+                class="flex-1 rounded-md bg-slate-800 border border-slate-700 text-slate-200 text-xs px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-red-500/60"
+              />
             </div>
 
             <!-- TOTAL -->

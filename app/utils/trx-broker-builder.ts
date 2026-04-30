@@ -2,6 +2,7 @@ export type OrderForm = {
   side: "buy" | "sell";
   jumlah_kilo: number;
   user_id: string;
+  created_at?: Date;
 };
 export class PricingEngine {
   public spread: Ref<number>;
@@ -24,19 +25,43 @@ export class PricingEngine {
     });
   }
 
-  private getBasePrice(): number {
+  private getVWAP(): number {
     const candles = this.trx.candles("month");
-    const last = candles[candles.length - 1];
 
-    return last?.close ?? this.defaultPrice;
+    let totalPV = 0;
+    let totalVolume = 0;
+
+    for (const candle of candles) {
+      const txs = candle.transactions ?? [];
+
+      for (const tx of txs) {
+        const price = tx.nominal;
+        const volume = tx.jumlah_kilo;
+
+        if (!price || !volume) continue;
+
+        totalPV += price * volume;
+        totalVolume += volume;
+      }
+    }
+
+    if (totalVolume === 0) {
+      return this.defaultPrice;
+    }
+
+    return totalPV / totalVolume;
+  }
+
+  private getBasePrice(): number {
+    return this.getVWAP() ?? this.defaultPrice;
   }
 
   getBuyPrice() {
-    return this.defaultPrice * (1 + this.spread.value);
+    return this.getBasePrice() * (1 + this.spread.value);
   }
 
   getSellPrice() {
-    return this.defaultPrice * (1 - this.spread.value);
+    return this.getBasePrice() * (1 - this.spread.value);
   }
 
   setSpread(val: number) {
@@ -50,7 +75,7 @@ export interface InventoryStorage {
 }
 
 export class LocalStorageInventory implements InventoryStorage {
-  constructor(private key: string = "broker_inventory") {}
+  constructor(private key: string = "broker_inventory") { }
 
   private isBrowser(): boolean {
     return typeof window !== "undefined" && !!window.localStorage;
@@ -84,7 +109,7 @@ export class BrokerEngine {
     const saved = this.storage.load();
 
     this.inventory = ref(saved || initialInventory);
-    
+
 
     // Auto-save setiap inventory berubah
     watch(this.inventory, (val) => {
@@ -92,7 +117,7 @@ export class BrokerEngine {
     });
   }
 
-  buy(userId: string, kilo: number) {
+  buy(userId: string, kilo: number, createdAt?: Date) {
     if (kilo <= 0) {
       throw new Error("Jumlah kilo harus lebih dari 0");
     }
@@ -109,10 +134,11 @@ export class BrokerEngine {
       kode_penjual: "BROKER",
       nominal: price,
       jumlah_kilo: kilo,
+      created_at: createdAt,
     });
   }
 
-  sell(userId: string, kilo: number) {
+  sell(userId: string, kilo: number, createdAt?: Date) {
     if (kilo <= 0) {
       throw new Error("Jumlah kilo harus lebih dari 0");
     }
@@ -125,6 +151,7 @@ export class BrokerEngine {
       kode_penjual: userId,
       nominal: price,
       jumlah_kilo: kilo,
+      created_at: createdAt,
     });
   }
 
@@ -140,7 +167,7 @@ export interface SpreadStorage {
 }
 
 export class LocalStorageSpread implements SpreadStorage {
-  constructor(private key: string = "broker_spread") {}
+  constructor(private key: string = "broker_spread") { }
 
   private isBrowser(): boolean {
     return typeof window !== "undefined" && !!window.localStorage;
