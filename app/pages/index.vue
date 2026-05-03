@@ -17,12 +17,12 @@ const period = ref("1");
 
 // ─── Time-range presets ───────────────────────────────────────────────────────
 const TIME_RANGES = [
-  { label: "1D",   period: "1",   range: "390"   }, // 1-min bars for 1 trading day
-  { label: "1W",   period: "5",   range: "390"   }, // 5-min bars for ~1 week
-  { label: "1M",   period: "60",  range: "480"   }, // 1-hour bars for ~1 month
-  { label: "1Y",   period: "1D",  range: "252"   }, // daily bars for 1 year
-  { label: "5Y",   period: "1W",  range: "260"   }, // weekly bars for 5 years
-  { label: "All",  period: "1M",  range: "10000" }, // monthly bars, max history
+  { label: "1D", period: "1", range: "390" }, // 1-min bars for 1 trading day
+  { label: "1W", period: "1D", range: "7" }, // 5-min bars for ~1 week
+  { label: "1M", period: "1W", range: "30" }, // 1-hour bars for ~1 month
+  { label: "1Y", period: "1M", range: "365" }, // daily bars for 1 year
+  { label: "5Y", period: "1M", range: "1825" }, // weekly bars for 5 years
+  { label: "All", period: "1M", range: "10000" }, // monthly bars, max history
 ];
 
 const activeRange = ref("1D");
@@ -31,7 +31,7 @@ function selectRange(preset: (typeof TIME_RANGES)[number]) {
   activeRange.value = preset.label;
   period.value = preset.period;
   range.value = preset.range;
-  connect();
+  sendMarketUpdate();
 }
 
 // ─── WebSocket ────────────────────────────────────────────────────────────────
@@ -57,6 +57,27 @@ function buildWsUrl() {
   return `/ws/chart?symbol=${symbol.value}&period=${period.value}&range=${range.value}`;
 }
 
+/**
+ * Send a setMarket command over the existing socket instead of reconnecting.
+ * Falls back to a full reconnect if the socket is not open.
+ */
+function sendMarketUpdate() {
+  if (wsInstance && wsInstance.readyState === WebSocket.OPEN) {
+    isLoading.value = true;
+    candles.value = [];
+    wsInstance.send(
+      JSON.stringify({
+        type: "setMarket",
+        symbol: symbol.value,
+        timeframe: period.value,
+        range: range.value,
+      }),
+    );
+  } else {
+    connect(); // reconnect if socket is gone
+  }
+}
+
 function connect() {
   if (wsInstance) {
     wsInstance.close();
@@ -76,8 +97,13 @@ function connect() {
   ws.onmessage = (event) => {
     try {
       const res = JSON.parse(event.data);
+      if (res.error) {
+        console.error("WS error from server", res.message);
+        return;
+      }
       candles.value = (res.data ?? []) as Candle[];
       lastUpdate.value = new Date();
+      isLoading.value = false;
     } catch (e) {
       console.error("WS parse error", e);
     }
@@ -252,6 +278,45 @@ const stats = computed(() => {
 const displaySymbol = computed(() =>
   symbol.value.includes(":") ? symbol.value.split(":")[1] : symbol.value,
 );
+
+// ─── CSV Export ───────────────────────────────────────────────────────────────
+function exportToCSV() {
+  if (!candles.value.length) return;
+
+  const headers = ["Date/Time", "Open", "High", "Low", "Close", "Volume"];
+
+  const rows = [...candles.value]
+    .sort((a, b) => a.time - b.time)
+    .map((c) => [
+      new Date(c.time * 1000).toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+      c.open,
+      c.high,
+      c.low,
+      c.close,
+      c.volume ?? "",
+    ]);
+
+  const csvContent = [
+    headers.join(","),
+    ...rows.map((r) => r.map((v) => `"${v}"`).join(",")),
+  ].join("\n");
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  link.href = url;
+  link.download = `${displaySymbol.value}_${activeRange.value}_${timestamp}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 </script>
 
 <template>
@@ -308,38 +373,24 @@ const displaySymbol = computed(() =>
     <!-- ── Control Panel ── -->
     <div class="mb-6 flex flex-col sm:flex-row sm:items-center gap-3">
       <!-- Symbol input -->
-      <UInput
-        v-model="symbol"
-        placeholder="e.g. FX_IDC:XAUIDRG"
-        icon="i-lucide-search"
-        class="w-full sm:w-64"
-        @keyup.enter="connect"
-      />
+      <UInput v-model="symbol" placeholder="e.g. FX_IDC:XAUIDRG" icon="i-lucide-search" class="w-full sm:w-64"
+        @keyup.enter="connect" />
 
       <!-- Time-range pill buttons -->
       <div class="flex items-center gap-1 rounded-lg bg-slate-800 p-1 border border-slate-700">
-        <button
-          v-for="preset in TIME_RANGES"
-          :key="preset.label"
-          class="px-3 py-1.5 rounded-md text-xs font-semibold transition-all duration-150"
-          :class="activeRange === preset.label
+        <button v-for="preset in TIME_RANGES" :key="preset.label"
+          class="px-3 py-1.5 rounded-md text-xs font-semibold transition-all duration-150" :class="activeRange === preset.label
             ? 'bg-primary-500 text-white shadow'
-            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'"
-          @click="selectRange(preset)"
-        >
+            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700'" @click="selectRange(preset)">
           {{ preset.label }}
         </button>
       </div>
 
       <!-- Manual reconnect -->
-      <UButton
-        icon="i-lucide-refresh-cw"
-        :loading="isLoading"
-        color="neutral"
-        variant="subtle"
-        @click="connect"
-      />
+      <UButton icon="i-lucide-refresh-cw" :loading="isLoading" color="neutral" variant="subtle" @click="connect" />
     </div>
+
+
 
     <!-- ── Candlestick Chart ── -->
     <UCard class="mb-6 bg-slate-900 border border-slate-800">
@@ -387,6 +438,8 @@ const displaySymbol = computed(() =>
               </UBadge>
             </span>
           </div>
+          <UButton icon="i-lucide-download" label="Export CSV" color="neutral" variant="subtle" size="sm"
+            :disabled="!candles.length" @click="exportToCSV" />
         </div>
       </template>
 
